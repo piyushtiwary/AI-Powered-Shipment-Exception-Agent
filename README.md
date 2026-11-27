@@ -1,6 +1,6 @@
 # AI-Powered Shipment Exception Agent
 
-This project will help a dispatcher investigate late freight and record a decision on a proposed action. Step 0 provides the Python environment and settings loader. The [architecture and API contracts](docs/architecture.md) describe the planned service.
+This project will help a dispatcher investigate late freight and record a decision on a proposed action. The native FastAPI service provides health and database readiness checks. Its initial migration creates the carrier, warehouse, shipment and shipment exception tables. The [architecture and API contracts](docs/architecture.md) describe the planned service.
 
 ## Native setup
 
@@ -30,6 +30,68 @@ The template selects the deterministic fake provider and local SQLite. Both AI k
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
+## Start and test the service
+
+From the repository root, activate the virtual environment with `.\.venv\Scripts\Activate.ps1` on Windows or `source .venv/bin/activate` on macOS/Linux. Then run
+
+```sh
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open [GET /health](http://127.0.0.1:8000/health) to see `{"status":"ok"}` (HTTP 200). Startup and liveness work offline with the template defaults. Stop the server with Ctrl+C.
+
+On a fresh database, [GET /ready](http://127.0.0.1:8000/ready) returns HTTP 503. In another terminal, activate the same environment and apply the schema from the repository root.
+
+```sh
+python -m alembic upgrade head
+python -m alembic current
+```
+
+Refresh `/ready` to see `{"status":"ready"}` (HTTP 200). Alembic and the service use the same database settings. The local default creates `data/shipments.db` and its parent directory on first connection. Restarting the service preserves the data and revision. To use PostgreSQL, set `DATABASE_URL` to the database's `postgresql+psycopg` URL before running either command.
+
+### Dispatcher catalog
+
+After applying the migration, open [Swagger UI](http://127.0.0.1:8000/docs), choose **Authorize** and enter the value of `REVIEWER_API_KEY`. Set both that key and `REVIEWER_ID` before starting the service. The server maps the key to that dispatcher identity.
+
+Use `POST /carriers` or `POST /warehouses` to create a record with a stable ID. Success returns 201. A duplicate ID returns 409 and missing or invalid credentials return 401. The corresponding GET routes list records publicly in ID order. Use only synthetic catalog data in the public demo.
+
+### Shipment tracking and demo data
+
+After migrating the database, run `python -m app.cli seed-demo`. It adds two carriers, two Delhi warehouses and three BLR–DEL shipments. `DEMO-LATE` is past SLA and assigned to the full warehouse. `DEMO-EXPRESS` serves the same lane by road and `DEMO-DEL-EAST` has spare capacity. `DEMO-STALE` starts with a 30-hour-old tracking update, and `DEMO-HEALTHY` starts on time with recent tracking. Rerunning the command fills missing IDs and preserves existing timestamps, edits and reviews.
+
+Use `GET /shipments` to list shipments and `GET /shipments/{id}` to read the current revision. Authenticated `POST /shipments` creates a shipment at revision 1. Supply an existing carrier ID and an optional existing warehouse ID. Supply timestamps with a UTC offset.
+
+For example, send the following JSON to `PATCH /shipments/DEMO-LATE` using the dispatcher key and the revision from the latest GET.
+
+```json
+{"expected_revision": 1, "eta": "2026-12-01T17:30:00+05:30"}
+```
+
+A change increments the revision once. An equivalent timestamp leaves the revision unchanged. A stale revision returns 409. Omitted fields retain their values. Set `warehouse_id` to `null` to clear the assignment.
+
+### Live provider smoke run
+
+With the virtual environment active, set `LLM_PROVIDER` to `deepseek` or `openai`, set `LLM_MODEL` to a tool-capable Chat Completions model, and supply the matching API key. Run `python -m app.cli smoke-provider` to investigate `DEMO-LATE` in a fresh in-memory SQLite database. The command sends synthetic shipment facts to the selected provider and prints the tool names, validated target and token usage by turn. Ordinary tests use fixture HTTP responses for both providers.
+
+The DeepSeek adapter sends `thinking.type=disabled`. Both adapters pass tool results back with the model's original call IDs and apply the same local recommendation validator. [DeepSeek thinking mode](https://api-docs.deepseek.com/guides/thinking_mode/) and [OpenAI function calling](https://platform.openai.com/docs/guides/function-calling).
+
+**Recorded live DeepSeek run.** `deepseek-flash` called `get_shipment_status`, `estimate_delay`, `find_alternate_carrier` and `find_available_warehouse`. The validator accepted `REROUTE` to the observed carrier `DEMO-EXPRESS`.
+
+| Turn | Prompt tokens | Completion tokens | Total |
+| --- | ---: | ---: | ---: |
+| 1 | 713 | 48 | 761 |
+| 2 | 944 | 69 | 1,013 |
+| 3 | 1,085 | 96 | 1,181 |
+
+## Run the tests
+
+Run the checks in the same environment with
+
+```sh
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
 ## Settings and credentials
 
 Process variables override the repository-root `.env`. Set `APP_ENV=cloud` in the platform environment to skip that file entirely.
@@ -41,7 +103,7 @@ Process variables override the repository-root `.env`. Set `APP_ENV=cloud` in th
 | `DEEPSEEK_API_KEY`, `OPENAI_API_KEY` | Set the selected provider's key for live runs. Obtain it from [DeepSeek Platform](https://platform.deepseek.com/) or [OpenAI API keys](https://platform.openai.com/api-keys). |
 | `REVIEWER_API_KEY`, `REVIEWER_ID` | Private operator token and the identity recorded on review. Use temporary credentials for CI and a separate token for SAP. |
 | `DATABASE_URL` | The template uses `sqlite:///./data/shipments.db`. An external PostgreSQL service supplies a private `postgresql+psycopg` URL with the service's required TLS settings. |
-| `VCAP_SERVICES` | Cloud Foundry supplies database bindings at runtime. The deployment milestone will select the named PostgreSQL binding and resolve its credentials. |
+| `VCAP_SERVICES` | In cloud mode, the service and Alembic can use a single PostgreSQL binding when `DATABASE_URL` is absent. With multiple bindings, set `DATABASE_URL` to identify the intended database. |
 
 SAP deployment requires a Cloud Foundry endpoint, org, space, deployment role, app quota and a PostgreSQL service plan or reachable managed database. Supply provider and operator secrets through protected platform settings. Keep private values out of prompts, fixtures, manifests and logs.
 

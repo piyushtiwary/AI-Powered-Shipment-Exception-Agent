@@ -46,3 +46,7 @@ flowchart TD
 | `POST /shipments/scan-delays` | Scan a bounded page ordered by stable ID. Return observation time, scanned/flagged counts, created/existing exception IDs, skipped stale revisions and a continuation cursor. |
 | `GET /exceptions?status=PENDING_REVIEW`, `GET /exceptions/{id}` | Show evidence, action, reason, source and review history fields. |
 | `POST /exceptions/{id}/approve`, `POST /exceptions/{id}/reject` | Record the authenticated reviewer's decision and timestamp. Repeat of that decision returns the stored result. Opposite or stale pending decision returns 409. |
+
+### BLR–DEL recovery scenario
+
+The dispatcher allows up to two days of average carrier transit for a recovery move. The carrier tool defaults to that budget and clamps a requested whole-day limit to 0–2 inclusive. It returns up to five eligible carriers by descending reliability, breaking ties by ID. Each shipment needs one warehouse capacity unit. The warehouse tool returns up to five eligible sites in ID order. Delay minutes measure projected lateness (ETA minus SLA deadline), and tracking age uses the fixed scan time. Both values have a floor of zero.
