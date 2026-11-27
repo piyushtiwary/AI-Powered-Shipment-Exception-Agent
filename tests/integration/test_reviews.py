@@ -53,6 +53,7 @@ def test_review_survives_restart_and_replay(demo, pending, monkeypatch, action, 
 
 
 @pytest.mark.parametrize("action", ["approve", "reject"])
+@pytest.mark.portability
 def test_review_auth_missing_and_stale_pending(demo, pending, action):
     client, headers = demo
     initial = client.get(pending).json()
@@ -64,7 +65,34 @@ def test_review_auth_missing_and_stale_pending(demo, pending, action):
     })
     assert patch.status_code == 200
     assert client.post(f"{pending}/{action}", headers=headers).status_code == 409
-    assert client.get(pending).json() == initial
+    superseded = initial | {"status": "SUPERSEDED"}
+    assert client.get(pending).json() == superseded
+    assert client.get("/exceptions?status=SUPERSEDED").json() == [superseded]
+    assert superseded in client.get("/exceptions").json()
+    remaining, = client.get("/exceptions?status=PENDING_REVIEW").json()
+    assert remaining["shipment_id"] == "DEMO-STALE"
+
+
+@pytest.mark.portability
+def test_only_current_revision_can_be_reviewed_after_rescan(demo, pending):
+    client, headers = demo
+    initial = client.get(pending).json()
+    tracking = "/shipments/DEMO-LATE"
+    noop = client.patch(tracking, headers=headers, json={"expected_revision": 1, "status": "IN_TRANSIT"})
+    assert noop.json()["revision"] == 1
+    assert initial in client.get("/exceptions?status=PENDING_REVIEW").json()
+
+    edit = client.patch(tracking, headers=headers, json={"expected_revision": 1, "status": "AT_HUB"})
+    assert edit.json()["revision"] == 2
+    with TestClient(create_app()) as restarted:
+        restarted.app.state.clock = client.app.state.clock
+        scan = restarted.post("/shipments/scan-delays?limit=3", headers=headers)
+        new_id, = scan.json()["created_exception_ids"]
+        queue = restarted.get("/exceptions?status=PENDING_REVIEW").json()
+        current, = [row for row in queue if row["shipment_id"] == "DEMO-LATE"]
+        assert (current["id"], current["shipment_revision"]) == (new_id, 2)
+        assert restarted.post(f"/exceptions/{new_id}/approve", headers=headers).status_code == 200
+        assert restarted.get(pending).json() == initial | {"status": "SUPERSEDED"}
 
 
 @pytest.mark.portability

@@ -37,6 +37,8 @@ def walkthrough(auto_approve: bool) -> None:
             raise SystemExit("Shipment changed during the scan. Run the walkthrough again.")
         for exception_id in page["created_exception_ids"] + page["existing_exception_ids"]:
             record = request(f"/exceptions/{exception_id}")
+            if record["status"] == "SUPERSEDED":
+                raise SystemExit("Shipment changed during the scan. Run the walkthrough again.")
             if record["shipment_id"] in SEED_IDS:
                 records[record["shipment_id"]] = record
         if page["next_cursor"] is None:

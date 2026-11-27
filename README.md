@@ -46,6 +46,8 @@ In Swagger UI, authorize with the dispatcher key and run `POST /shipments/scan-d
 
 Open `GET /exceptions?status=PENDING_REVIEW` for the queue or `GET /exceptions/{id}` for a recommendation, its supporting facts and review history. The [scan decision record](docs/decisions/idempotent-scans.md) describes the deadline and concurrent request behavior.
 
+When a tracking edit increments the shipment revision, its older pending proposals immediately leave the queue. Use `GET /exceptions?status=SUPERSEDED` to inspect their original evidence. The API derives this status from the shipment revision, including for existing records. A fresh scan can create a reviewable proposal if the updated shipment still qualifies.
+
 After inspecting the evidence, use `POST /exceptions/{id}/approve` or `POST /exceptions/{id}/reject` with the dispatcher key. The response records the authenticated reviewer and UTC decision time. Repeating the same decision returns the original record. An opposite decision or a pending recommendation for an older shipment revision returns 409. Reviewed items remain available through the detail route and the `APPROVED` or `REJECTED` queue filters. Shipment tracking and catalog edits use their own routes.
 
 ### Live provider smoke run
