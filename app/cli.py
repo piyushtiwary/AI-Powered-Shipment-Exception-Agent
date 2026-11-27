@@ -1,15 +1,18 @@
 import argparse
 import json
+import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from dotenv import dotenv_values, set_key
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from app.config import load_settings
+from app.config import DOTENV_PATH, load_settings
 from app.database import create_database_engine, dialect_insert
+from app.demo import walkthrough
 from app.models import Base, Carrier, Shipment, Warehouse
 from app.services.delays import utc_now
 
@@ -85,10 +88,39 @@ def smoke_provider() -> None:
         raise SystemExit("The live run did not produce a complete target and usage trace.")
 
 
+def init_demo_settings() -> None:
+    template = DOTENV_PATH.with_name(".env.example")
+    if not DOTENV_PATH.exists():
+        DOTENV_PATH.write_bytes(template.read_bytes())
+    existing = dotenv_values(DOTENV_PATH)
+    names = {name.upper(): name for name in existing}
+    for setting, value in dotenv_values(template).items():
+        key = names.get(setting, setting)
+        if setting == "REVIEWER_API_KEY" and not (existing.get(key) or "").strip():
+            set_key(DOTENV_PATH, key, secrets.token_urlsafe(32))
+        elif setting == "REVIEWER_ID" and not (existing.get(key) or "").strip():
+            set_key(DOTENV_PATH, key, "demo-dispatcher")
+        elif key not in existing:
+            set_key(DOTENV_PATH, key, value or "")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Shipment Exception Agent")
-    parser.add_argument("command", choices=["seed-demo", "smoke-provider"])
-    if parser.parse_args().command == "smoke-provider":
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("seed-demo")
+    commands.add_parser("smoke-provider")
+    commands.add_parser("init-demo-settings")
+    demo = commands.add_parser("demo", help="Walk through the local dispatcher review")
+    demo.add_argument("--approve", action="store_true",
+                      help="Approve the pending DEMO-LATE proposal without prompting")
+    args = parser.parse_args()
+    if args.command == "demo":
+        walkthrough(args.approve)
+        return
+    if args.command == "init-demo-settings":
+        init_demo_settings()
+        return
+    if args.command == "smoke-provider":
         smoke_provider()
         return
     engine = create_database_engine(load_settings())

@@ -2,52 +2,23 @@
 
 This project will help a dispatcher investigate late freight and record a decision on a proposed action. The native FastAPI service provides health and database readiness checks. Its initial migration creates the carrier, warehouse, shipment and shipment exception tables. The [architecture and API contracts](docs/architecture.md) describe the planned service.
 
-## Native setup
+## Native interview demo
 
-Run these commands from the repository root with Git and 64-bit Python 3.12 installed. The project records its Python minor version in `.python-version`. Use the same minor for CI and the SAP buildpack when those targets are added.
+From the repository root, run the first two commands in one terminal. Leave the service running and run the third command in a second terminal at the same location. Use 64-bit Python 3.12. The first dependency installation requires internet access. The installed fake-provider walkthrough runs offline with SQLite.
 
-**Windows PowerShell**
+| Task | Windows PowerShell | macOS or Linux |
+| --- | --- | --- |
+| Prepare | `py -3.12 scripts/bootstrap.py` | `python3.12 scripts/bootstrap.py` |
+| Serve | `py -3.12 scripts/serve.py` | `python3.12 scripts/serve.py` |
+| Walk through | `.\.venv\Scripts\python.exe -m app.cli demo` | `.venv/bin/python -m app.cli demo` |
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-if (!(Test-Path .env)) { Copy-Item .env.example .env }
-```
+If the Windows launcher only lists a provider-qualified 3.12 under `py -0p`, substitute that interpreter's full path for `py -3.12`. Bootstrap creates or reuses the venv, fills missing local settings, generates a private dispatcher key, migrates the database and seeds missing IDs. It preserves existing reviews and provider selections. The service listens at `127.0.0.1:8000`. [Readiness check](http://127.0.0.1:8000/ready)
 
-If the Windows launcher lists a provider-qualified Python 3.12 under `py -0p`, use that interpreter's full path to run `-m venv .venv`.
+With fresh fixtures, the scan skips `DEMO-HEALTHY`, flags `DEMO-STALE` and proposes rerouting `DEMO-LATE` to `DEMO-EXPRESS`. Inspect the eligible targets and type `y` to approve the late shipment. Enter leaves it pending. For a non-interactive acceptance run, append `--approve` to the walkthrough command. Stop the service with Ctrl+C, start it again and repeat the walkthrough to see the same exception ID, dispatcher and review time.
 
-**macOS or Linux**
+For the live variant, stop the service and set `LLM_PROVIDER=deepseek`, `LLM_MODEL=deepseek-flash`, and your `DEEPSEEK_API_KEY` in the private `.env`. Select a fresh database such as `DATABASE_URL=sqlite:///./data/interview-live.db`, then repeat the three commands. A fresh database gives the live model new cases to investigate. Existing exceptions reuse their stored proposals. Seed timestamps are relative to first setup and will age between rehearsals.
 
-```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-test -e .env || cp .env.example .env
-```
-
-The template selects the deterministic fake provider and local SQLite. Both AI keys can stay blank. For authenticated HTTP operations, generate a token with the venv's Python and copy it into the private `.env` as `REVIEWER_API_KEY`.
-
-```sh
-python -c "import secrets; print(secrets.token_urlsafe(32))"
-```
-
-## Start and test the service
-
-From the repository root, activate the virtual environment with `.\.venv\Scripts\Activate.ps1` on Windows or `source .venv/bin/activate` on macOS/Linux. Then run
-
-```sh
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-Open [GET /health](http://127.0.0.1:8000/health) to see `{"status":"ok"}` (HTTP 200). Startup and liveness work offline with the template defaults. Stop the server with Ctrl+C.
-
-On a fresh database, [GET /ready](http://127.0.0.1:8000/ready) returns HTTP 503. In another terminal, activate the same environment and apply the schema from the repository root.
-
-```sh
-python -m alembic upgrade head
-python -m alembic current
-```
-
-Refresh `/ready` to see `{"status":"ready"}` (HTTP 200). Alembic and the service use the same database settings. The local default creates `data/shipments.db` and its parent directory on first connection. Restarting the service preserves the data and revision. To use PostgreSQL, set `DATABASE_URL` to the database's `postgresql+psycopg` URL before running either command.
+For the developer commands below, activate the venv with `.\.venv\Scripts\Activate.ps1` on Windows or `source .venv/bin/activate` on macOS/Linux.
 
 ### Dispatcher catalog
 
