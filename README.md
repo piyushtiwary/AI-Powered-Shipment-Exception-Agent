@@ -1,8 +1,12 @@
 # AI-Powered Shipment Exception Agent
 
-This project will help a dispatcher investigate late freight and record a decision on a proposed action. The native FastAPI service provides health and database readiness checks. Its initial migration creates the carrier, warehouse, shipment and shipment exception tables. The [architecture and API contracts](docs/architecture.md) describe the planned service.
+A cloud-ready logistics backend that combines deterministic shipment exception detection with LLM-based tool calling to generate evidence-backed corrective recommendations.
 
-## Native interview demo
+The system implements human-in-the-loop approval, business-rule validation, optimistic concurrency control, idempotent persistence, and auditable decision workflows. It supports native offline execution, live DeepSeek and OpenAI providers, SQLite and PostgreSQL databases, and containerized deployment with automated CI quality gates.
+
+For example, when a shipment’s ETA exceeds its delivery deadline, the agent can look up carriers that serve the same lane and recommend a reroute. The dispatcher sees which carriers qualified and why the agent proposed one. Approving the proposal records the decision, reviewer and time. The carrier booking is a separate operational step. [Architecture and API contracts](docs/architecture.md)
+
+## Run the demo locally
 
 From the repository root, run the first two commands in one terminal. Leave the service running and run the third command in a second terminal at the same location. Use 64-bit Python 3.12. The first dependency installation requires internet access. The installed fake-provider walkthrough runs offline with SQLite.
 
@@ -14,9 +18,9 @@ From the repository root, run the first two commands in one terminal. Leave the 
 
 If the Windows launcher only lists a provider-qualified 3.12 under `py -0p`, substitute that interpreter's full path for `py -3.12`. Bootstrap creates or reuses the venv, fills missing local settings, generates a private dispatcher key, migrates the database and seeds missing IDs. It preserves existing reviews and provider selections. The service listens at `127.0.0.1:8000`. [Readiness check](http://127.0.0.1:8000/ready)
 
-With fresh fixtures, the scan skips `DEMO-HEALTHY`, flags `DEMO-STALE` and proposes rerouting `DEMO-LATE` to `DEMO-EXPRESS`. Inspect the eligible targets and type `y` to approve the late shipment. Enter leaves it pending. For a non-interactive acceptance run, append `--approve` to the walkthrough command. Stop the service with Ctrl+C, start it again and repeat the walkthrough to see the same exception ID, dispatcher and review time.
+With freshly seeded data and the default offline provider, the scan skips `DEMO-HEALTHY`, flags `DEMO-STALE` for a tracking gap and proposes rerouting `DEMO-LATE` to `DEMO-EXPRESS`. Inspect the eligible targets and type `y` to approve the reroute proposal, or press Enter to leave it pending. For a non-interactive run, append `--approve` to the walkthrough command. After approval, restart the service and reopen the exception to see the original decision, dispatcher and review time.
 
-For the live variant, stop the service and set `LLM_PROVIDER=deepseek`, `LLM_MODEL=deepseek-flash`, and your `DEEPSEEK_API_KEY` in the private `.env`. Select a fresh database such as `DATABASE_URL=sqlite:///./data/interview-live.db`, then repeat the three commands. A fresh database gives the live model new cases to investigate. Existing exceptions reuse their stored proposals. Seed timestamps are relative to first setup and will age between rehearsals.
+To run the walkthrough with DeepSeek, stop the service and set `LLM_PROVIDER=deepseek`, `LLM_MODEL=deepseek-flash`, and your `DEEPSEEK_API_KEY` in the private `.env`. Select a fresh database such as `DATABASE_URL=sqlite:///./data/live-demo.db`, then repeat the three commands. A fresh database gives the live model new cases to investigate. Scanning the same shipment revision with the same delay reasons reuses the stored proposal. Tracking age is measured from the timestamps written when each shipment was first seeded.
 
 For the developer commands below, activate the venv with `.\.venv\Scripts\Activate.ps1` on Windows or `source .venv/bin/activate` on macOS/Linux.
 
@@ -24,7 +28,7 @@ For the developer commands below, activate the venv with `.\.venv\Scripts\Activa
 
 After applying the migration, open [Swagger UI](http://127.0.0.1:8000/docs), choose **Authorize** and enter the value of `REVIEWER_API_KEY`. Set both that key and `REVIEWER_ID` before starting the service. The server maps the key to that dispatcher identity.
 
-Use `POST /carriers` or `POST /warehouses` to create a record with a stable ID. Success returns 201. A duplicate ID returns 409 and missing or invalid credentials return 401. The corresponding GET routes list records publicly in ID order. Use only synthetic catalog data in the public demo.
+Use `POST /carriers` or `POST /warehouses` to create a record with a stable ID. Success returns 201. A duplicate ID returns 409 and missing or invalid credentials return 401. The corresponding GET routes list records in ID order without authentication. The demo fixtures contain synthetic catalog data.
 
 ### Shipment tracking and demo data
 
@@ -44,11 +48,11 @@ A change increments the revision once. An equivalent timestamp leaves the revisi
 
 In Swagger UI, authorize with the dispatcher key and run `POST /shipments/scan-delays`. The default page contains one shipment. To scan all three freshly seeded shipments in one request, set `limit=3`. Follow any `next_cursor` by passing its value as `cursor` on the next request. A fresh demo scan creates pending exceptions for `DEMO-LATE` and `DEMO-STALE`. Repeating it returns their existing IDs.
 
-Open `GET /exceptions?status=PENDING_REVIEW` for the queue or `GET /exceptions/{id}` for a recommendation, its supporting facts and review history. The [scan decision record](docs/decisions/idempotent-scans.md) describes the deadline and concurrent request behavior.
+Open `GET /exceptions?status=PENDING_REVIEW` for the queue or `GET /exceptions/{id}` for a recommendation, its supporting facts and any recorded decision. Each scan page has a 25-second investigation budget. Concurrent scans of the same shipment revision and delay reasons can both call the provider, but the database stores one exception for that event. [Scan design and concurrency guarantees](docs/decisions/idempotent-scans.md)
 
 When a tracking edit increments the shipment revision, its older pending proposals immediately leave the queue. Use `GET /exceptions?status=SUPERSEDED` to inspect their original evidence. The API derives this status from the shipment revision, including for existing records. A fresh scan can create a reviewable proposal if the updated shipment still qualifies.
 
-After inspecting the evidence, use `POST /exceptions/{id}/approve` or `POST /exceptions/{id}/reject` with the dispatcher key. The response records the authenticated reviewer and UTC decision time. Repeating the same decision returns the original record. An opposite decision or a pending recommendation for an older shipment revision returns 409. Reviewed items remain available through the detail route and the `APPROVED` or `REJECTED` queue filters. Shipment tracking and catalog edits use their own routes.
+After inspecting the evidence, use `POST /exceptions/{id}/approve` or `POST /exceptions/{id}/reject` with the dispatcher key. The service stores the authenticated reviewer and UTC decision time. Repeating the same decision returns the original record. An opposite decision or an attempt to review a pending recommendation for an older shipment revision returns 409. Reviewed items remain available through the detail route and the `APPROVED` or `REJECTED` queue filters.
 
 ### Live provider smoke run
 
@@ -66,7 +70,7 @@ The DeepSeek adapter sends `thinking.type=disabled`. Both adapters pass tool res
 
 ## Live model evaluation
 
-On 27 November 2026, `deepseek-flash` returned an acceptable action and target on **18 of 21 flagged shipments (85.7%)**. All **5 healthy controls** skipped the model. Two flagged scans ended in fallback, and one returned a valid action outside the case label. Median flagged scan latency was 2.395 seconds. [Measured results and per-case evidence](docs/evaluation/deepseek-2026-11-27/report.md)
+On 27 November 2026, a single evaluation run covered 26 synthetic shipments. The recommendations from `deepseek-flash` matched the labeled criteria for **18 of 21 flagged shipments (85.7%)**. The scan skipped all **5 healthy controls** without calling the model. Two flagged scans ended in fallback, and one returned a valid action outside the case label. Median flagged scan latency was 2.395 seconds. [Measured results and per-case evidence](docs/evaluation/deepseek-2026-11-27/report.md)
 
 The evaluation runs each labeled shipment through the same scan service used by the API. A flagged case earns credit when the model returns an acceptable action and, for a reroute or reassignment, an allowed target ID. A fallback earns zero credit. [Scenario labels](tests/agent_eval/scenarios.yaml)
 
@@ -129,19 +133,19 @@ Process variables override the repository-root `.env`. Set `APP_ENV=cloud` in th
 | `REVIEWER_API_KEY`, `REVIEWER_ID` | Private operator token and the identity recorded on review. Use temporary credentials for CI. |
 | `DATABASE_URL` | The template uses `sqlite:///./data/shipments.db`. An external PostgreSQL service supplies a private `postgresql+psycopg` URL with the service's required TLS settings. |
 
-## Verify a release locally (Step 18)
+## Verify persistence across a restart
 
-From the repository root with the development environment active, run:
+Run the release check from the repository root with the development environment active.
 
 ```sh
 python -m pytest -q -s tests/integration/test_local_release.py
 ```
 
-The check uses a temporary SQLite database, a private loopback port and a generated dispatcher key. It runs the migration twice, compares the database contents, then seeds the catalog. Once the API is ready, it creates a fresh late shipment, scans it, inspects the recommendation and approves it. A second server process reopens the database and must return the identical approved record. The existing interview demo can keep running throughout.
+The check uses a temporary SQLite database, a private loopback port and a generated dispatcher key. It runs the migration twice, compares the database contents, then seeds the catalog. Once the API is ready, it creates a late shipment, scans it, inspects the recommendation and approves it. The check starts a second server process on the same database and compares the complete approval record across the restart.
 
 The transcript records the base commit and working tree status, migration revision, provider, decision and restart result. [Archived local release verification](docs/releases/local-2026-11-27.md)
 
-## Verify Step 0
+## Check the local environment
 
 Using the venv interpreter (`.\.venv\Scripts\python.exe` or `.venv/bin/python`) in place of `python`, run the following from the repo root.
 
