@@ -91,6 +91,20 @@ The DeepSeek adapter sends `thinking.type=disabled`. Both adapters pass tool res
 | 2 | 944 | 69 | 1,013 |
 | 3 | 1,085 | 96 | 1,181 |
 
+## Live model evaluation
+
+On 27 November 2026, `deepseek-flash` returned an acceptable action and target on **18 of 21 flagged shipments (85.7%)**. All **5 healthy controls** skipped the model. Two flagged scans ended in fallback, and one returned a valid action outside the case label. Median flagged scan latency was 2.395 seconds. [Measured results and per-case evidence](docs/evaluation/deepseek-2026-11-27/report.md)
+
+The evaluation runs each labeled shipment through the same scan service used by the API. A flagged case earns credit when the model returns an acceptable action and, for a reroute or reassignment, an allowed target ID. A fallback earns zero credit. [Scenario labels](tests/agent_eval/scenarios.yaml)
+
+Install the development dependencies, set `LLM_PROVIDER=deepseek`, `LLM_MODEL=deepseek-flash` and the matching key in your process environment or private `.env`. To evaluate OpenAI, select `openai` and a tool-capable model available to your account. The default pytest run stays offline.
+
+```sh
+pytest -m eval -s --eval-limit 3
+```
+
+The limit selects the first three YAML cases. Omit it for the complete set. Each run writes redacted per-case results and a summary to a new directory under `data/evaluations/`. Use `--eval-output PATH` to choose a new destination.
+
 ## Deterministic CI
 
 With the Python 3.12 virtual environment active, run the same quality gate as GitHub Actions.

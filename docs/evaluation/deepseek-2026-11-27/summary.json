@@ -1,0 +1,41 @@
+{
+  "started_at": "2026-11-27T06:37:30.209663+00:00",
+  "finished_at": "2026-11-27T06:38:19.234225+00:00",
+  "observation_clock": "2026-01-10T12:00:00+00:00",
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "prompt_version": "shipment-review-v1",
+  "prompt_sha256": "deae758c0e255cc6e1c76dc77812edf2a0759277ed4d120ce7e95e979d873187",
+  "dataset_sha256": "f4a110dbbc4fd733015ca13187aab9183cf9e5e8e389e844c2f27c08b3cd7e7f",
+  "dataset_cases": 26,
+  "complete": true,
+  "cases_run": 26,
+  "expected_flagged": 21,
+  "observed_flagged": 21,
+  "acceptable": 18,
+  "controls": 5,
+  "healthy_skips": 5,
+  "outcomes": {
+    "acceptable": 18,
+    "healthy_skip": 5,
+    "fallback": 2,
+    "wrong_action": 1
+  },
+  "fallbacks": {
+    "outside_shipment_context": 1,
+    "malformed_output": 1
+  },
+  "flagged_latency_ms": {
+    "median": 2395,
+    "p95": 3107
+  },
+  "provider_calls": 59,
+  "calls_missing_usage": 0,
+  "reported_tokens": {
+    "prompt_tokens": 52146,
+    "completion_tokens": 4250,
+    "total_tokens": 56396,
+    "prompt_cache_hit_tokens": 38784,
+    "prompt_cache_miss_tokens": 13362
+  }
+}

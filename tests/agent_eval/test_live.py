@@ -13,8 +13,10 @@ from .evaluation import evaluate_case, load_suite, summarize
 
 
 @pytest.fixture(scope="session")
-def live_provider():
+def live_provider(pytestconfig):
     # Resolve credentials before the ordinary tests' per-function dotenv isolation.
+    if pytestconfig.getoption("markexpr").strip() != "eval":
+        pytest.skip("Select the paid run explicitly with -m eval")
     settings = load_settings()
     if settings.llm_provider == "fake":
         pytest.fail("Select LLM_PROVIDER=deepseek or openai and set LLM_MODEL for a live evaluation")
