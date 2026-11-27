@@ -9,7 +9,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import ArgumentError, SQLAlchemyError
 from sqlalchemy.pool import StaticPool
 
-from app.config import Settings, postgres_bindings
+from app.config import Settings
 from app.models import Base
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
@@ -24,37 +24,14 @@ def dialect_insert(engine: Engine, model: type[Base]) -> postgresql.Insert | sql
 
 
 def database_url(settings: Settings) -> URL:
+    if settings.app_env == "cloud":
+        return settings.cloud_database_url
     if settings.database_url and settings.database_url.get_secret_value().strip():
         try:
             return make_url(settings.database_url.get_secret_value())
         except (ArgumentError, ValueError):
             raise ValueError("Invalid DATABASE_URL") from None
-    if settings.app_env != "cloud":
-        return make_url("sqlite:///./data/shipments.db")
-
-    bindings = postgres_bindings(settings.vcap_services)
-    if len(bindings) != 1:
-        raise ValueError("Set DATABASE_URL or supply exactly one PostgreSQL binding")
-    credentials = bindings[0]
-    try:
-        if credentials.get("uri"):
-            url = make_url(credentials["uri"])
-            if url.drivername.split("+")[0] not in {"postgres", "postgresql"}:
-                raise ValueError
-            if not url.host or not url.database:
-                raise ValueError
-            return url.set(drivername="postgresql+psycopg")
-        return URL.create(
-            "postgresql+psycopg",
-            username=credentials["username"],
-            password=credentials["password"],
-            host=credentials["hostname"],
-            port=int(credentials["port"]),
-            database=credentials["dbname"],
-            query={"sslmode": credentials.get("sslmode", "require")},
-        )
-    except (ArgumentError, KeyError, ValueError, TypeError):
-        raise ValueError("Invalid PostgreSQL credentials in VCAP_SERVICES") from None
+    return make_url("sqlite:///./data/shipments.db")
 
 
 def create_database_engine(settings: Settings) -> Engine:

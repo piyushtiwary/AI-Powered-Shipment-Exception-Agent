@@ -73,3 +73,12 @@ jobs:
           cache-dependency-path: requirements-ci.txt
       - run: python -m pip install -r requirements-dev.txt -c requirements-ci.txt
       - run: pytest --postgres -m "portability and not eval"
+
+  docker:
+    name: Docker image and mounted SQLite smoke
+    needs: [quality, windows, postgres]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - run: docker build --tag shipment-agent:smoke .
+      - run: python3 scripts/docker_smoke.py shipment-agent:smoke

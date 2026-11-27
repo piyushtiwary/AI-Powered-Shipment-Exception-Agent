@@ -1,7 +1,12 @@
-.git
+# Send only runtime sources and dependency pins to the builder.
+*
+!requirements.txt
+!requirements-ci.txt
+!alembic.ini
+!alembic/
+!app/
 **/.env
 **/.env.*
-!.env.example
 **/.venv
 **/__pycache__
 **/*.py[cod]

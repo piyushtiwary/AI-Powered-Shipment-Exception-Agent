@@ -76,6 +76,28 @@ pytest -m eval -s --eval-limit 3
 
 The limit selects the first three YAML cases. Omit it for the complete set. Each run writes redacted per-case results and a summary to a new directory under `data/evaluations/`. Use `--eval-output PATH` to choose a new destination.
 
+## Optional Docker smoke test
+
+From the repository root with a Linux-container Docker engine running, build the image and run the smoke test. Use your Python 3.12 interpreter for the second command (`py -3.12` on Windows).
+
+```sh
+docker build -t shipment-agent:smoke .
+python3.12 scripts/docker_smoke.py shipment-agent:smoke
+```
+
+The test inspects the packaged application files and runtime UID, then runs `python -m alembic upgrade head` and `python -m app.cli seed-demo` as explicit one-off commands from that image. Both commands and the service share a new Docker volume mounted at `/app/data`. The test publishes port 8000 on a temporary loopback port, checks health and readiness, and runs the authenticated fake-provider walkthrough. It verifies the stored approval and removes its container and volume afterward.
+
+To keep a demo database between runs, use a named volume and run the same commands yourself. Set `REVIEWER_API_KEY` in your terminal environment before starting the service.
+
+```sh
+docker volume create shipment-demo
+docker run --rm -v shipment-demo:/app/data shipment-agent:smoke python -m alembic upgrade head
+docker run --rm -v shipment-demo:/app/data shipment-agent:smoke python -m app.cli seed-demo
+docker run --rm --name shipment-demo -p 127.0.0.1:8000:8000 -v shipment-demo:/app/data -e REVIEWER_API_KEY -e REVIEWER_ID=demo-dispatcher -e LLM_PROVIDER=fake shipment-agent:smoke
+```
+
+In another terminal, run `docker exec -it shipment-demo python -m app.cli demo` to review the proposal. CI builds and smoke-tests the image after the quality, native Windows and PostgreSQL jobs succeed.
+
 ## Deterministic CI
 
 With the Python 3.12 virtual environment active, run the same quality gate as GitHub Actions.
@@ -99,14 +121,23 @@ Process variables override the repository-root `.env`. Set `APP_ENV=cloud` in th
 
 | Setting | Purpose |
 | --- | --- |
-| `APP_ENV` | Use `local` on a laptop, `test` in tests and `cloud` on SAP BTP. |
+| `APP_ENV` | Use `local` on a laptop, `test` in tests and `cloud` for environment-only configuration. |
 | `LLM_PROVIDER`, `LLM_MODEL` | Use `fake` locally and in ordinary CI. For a live run, select `deepseek` or `openai` and enter the exact tool-capable model available in that account. |
 | `DEEPSEEK_API_KEY`, `OPENAI_API_KEY` | Set the selected provider's key for live runs. Obtain it from [DeepSeek Platform](https://platform.deepseek.com/) or [OpenAI API keys](https://platform.openai.com/api-keys). |
-| `REVIEWER_API_KEY`, `REVIEWER_ID` | Private operator token and the identity recorded on review. Use temporary credentials for CI and a separate token for SAP. |
+| `REVIEWER_API_KEY`, `REVIEWER_ID` | Private operator token and the identity recorded on review. Use temporary credentials for CI. |
 | `DATABASE_URL` | The template uses `sqlite:///./data/shipments.db`. An external PostgreSQL service supplies a private `postgresql+psycopg` URL with the service's required TLS settings. |
-| `VCAP_SERVICES` | In cloud mode, the service and Alembic can use a single PostgreSQL binding when `DATABASE_URL` is absent. With multiple bindings, set `DATABASE_URL` to identify the intended database. |
 
-SAP deployment requires a Cloud Foundry endpoint, org, space, deployment role, app quota and a PostgreSQL service plan or reachable managed database. Supply provider and operator secrets through protected platform settings. Keep private values out of prompts, fixtures, manifests and logs.
+## Verify a release locally (Step 18)
+
+From the repository root with the development environment active, run:
+
+```sh
+python -m pytest -q -s tests/integration/test_local_release.py
+```
+
+The check uses a temporary SQLite database, a private loopback port and a generated dispatcher key. It runs the migration twice, compares the database contents, then seeds the catalog. Once the API is ready, it creates a fresh late shipment, scans it, inspects the recommendation and approves it. A second server process reopens the database and must return the identical approved record. The existing interview demo can keep running throughout.
+
+The transcript records the base commit and working tree status, migration revision, provider, decision and restart result. [Archived local release verification](docs/releases/local-2026-11-27.md)
 
 ## Verify Step 0
 

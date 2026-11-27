@@ -63,18 +63,58 @@ def test_cloud_database_configuration(cloud, monkeypatch):
     monkeypatch.setenv("VCAP_SERVICES", '{"unrelated-service": []}')
     with pytest.raises(ValidationError, match="VCAP_SERVICES"):
         load_settings()
-    services = {"postgresql-db": [{"credentials": {"hostname": "db.example.test"}}]}
-    monkeypatch.setenv("VCAP_SERVICES", json.dumps(services))
-    assert load_settings().app_env == "cloud"
 
 
 def test_binding_url_preserves_tls_and_explicit_database_takes_precedence(cloud, monkeypatch):
-    uri = "postgresql://db.example.test/bound?sslmode=verify-full"
-    services = {"postgresql-db": [{"credentials": {"uri": uri}}]}
+    uri = "postgresql://user:p%40ss@db.example.test/bound?sslmode=verify-full&sslrootcert=/ca.pem"
+    services = {"postgresql-db": [
+        {"name": "other", "credentials": {}},
+        {"name": "custom-db", "credentials": {"uri": uri}},
+    ]}
+    monkeypatch.setenv("POSTGRES_SERVICE_NAME", "custom-db")
     monkeypatch.setenv("VCAP_SERVICES", json.dumps(services))
     resolved = database_url(load_settings())
     assert resolved.drivername == "postgresql+psycopg"
+    assert resolved.password == "p@ss"
+    assert resolved.query["sslrootcert"] == "/ca.pem"
     assert resolved.database == "bound"
     assert resolved.query["sslmode"] == "verify-full"
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://db.example.test/explicit")
     assert database_url(load_settings()).database == "explicit"
+
+
+def test_structured_binding(cloud, monkeypatch):
+    credentials = {
+        "hostname": "db.example.test", "port": "5432", "dbname": "shipments",
+        "username": "operator", "password": "@/?#%:",
+    }
+    binding = {"name": "shipment-postgres", "credentials": credentials}
+    monkeypatch.setenv("VCAP_SERVICES", json.dumps({"postgresql-db": [binding]}))
+    resolved = database_url(load_settings())
+    assert (resolved.host, resolved.port, resolved.database) == ("db.example.test", 5432, "shipments")
+    assert (resolved.username, resolved.password) == ("operator", "@/?#%:")
+    assert resolved.query == {"sslmode": "require"}
+
+
+@pytest.mark.parametrize("payload", [
+    "malformed",
+    "[]",
+    '{"postgresql-db":[{"name":"other","credentials":{}}]}',
+    '{"postgresql-db":[{"name":"shipment-postgres"},{"name":"shipment-postgres"}]}',
+    '{"postgresql-db":[{"name":"shipment-postgres","credentials":{"password":"test-secret"}}]}',
+])
+def test_invalid_binding_fails_during_settings_load(cloud, monkeypatch, payload):
+    monkeypatch.setenv("VCAP_SERVICES", payload)
+    with pytest.raises(ValidationError, match="VCAP_SERVICES") as error:
+        load_settings()
+    assert "test-secret" not in str(error.value)
+
+
+@pytest.mark.parametrize("source", ["DATABASE_URL", "VCAP_SERVICES"])
+def test_rejects_plaintext_postgres(cloud, monkeypatch, source):
+    uri = "postgres://user:test-secret@db.example.test/db?sslmode=prefer"
+    payload = {"postgresql-db": [{"name": "shipment-postgres", "credentials": {"uri": uri}}]}
+    monkeypatch.setenv(source, uri if source == "DATABASE_URL" else json.dumps(payload))
+    with pytest.raises(ValidationError, match=source) as error:
+        load_settings()
+    assert "test-secret" not in str(error.value)
