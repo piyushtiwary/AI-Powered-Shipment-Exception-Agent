@@ -8,8 +8,7 @@ from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.orm import Session
 
 from alembic import command
-from app.config import load_settings
-from app.database import ALEMBIC_INI, create_database_engine
+from app.database import ALEMBIC_INI, database_is_ready, migration_heads
 from app.main import create_app
 from app.models import Carrier, Shipment, ShipmentException, Warehouse
 
@@ -21,16 +20,6 @@ def database(tmp_path, monkeypatch):
     path = tmp_path / "data" / "shipments.db"
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{path.as_posix()}")
     return path
-
-
-@pytest.fixture
-def migrated(database):
-    command.upgrade(Config(ALEMBIC_INI), "head")
-    engine = create_database_engine(load_settings())
-    try:
-        yield engine
-    finally:
-        engine.dispose()
 
 
 def carrier():
@@ -102,6 +91,13 @@ def test_unreachable_database_preserves_liveness(database):
         assert client.get("/health").status_code == 200
 
 
+@pytest.mark.portability
+def test_migration_matches_models(migrated):
+    assert database_is_ready(migrated, migration_heads())
+    command.check(Config(ALEMBIC_INI))
+
+
+@pytest.mark.portability
 def test_utc_round_trip_and_exception_uniqueness(migrated):
     with Session(migrated) as session, session.begin():
         session.add(carrier())

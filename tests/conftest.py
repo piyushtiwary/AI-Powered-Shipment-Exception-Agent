@@ -9,6 +9,10 @@ from app import config
 from app.main import create_app
 
 
+def pytest_addoption(parser):
+    parser.addoption("--postgres", action="store_true", help="Use TEST_POSTGRES_URL for portability tests")
+
+
 @pytest.fixture(autouse=True)
 def isolated_settings(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for field in config.Settings.model_fields:

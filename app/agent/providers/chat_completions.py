@@ -9,8 +9,16 @@ from openai.types.chat import (
     ChatCompletionMessageParam,
     ChatCompletionToolParam,
 )
+from openai.types.shared_params import FunctionDefinition
 
-from app.agent.providers import AssistantReply, Message, Prompt, ToolCall, ToolResult
+from app.agent.providers import (
+    AssistantReply,
+    Message,
+    Prompt,
+    ToolCall,
+    ToolDefinition,
+    ToolResult,
+)
 from app.config import Settings
 
 
@@ -63,7 +71,7 @@ def _reply(completion: ChatCompletion) -> AssistantReply:
 
 class ChatCompletionsProvider:
     def __init__(self, settings: Settings):
-        self.source = settings.llm_provider
+        self.source: str = settings.llm_provider
         self.model = settings.llm_model
         if self.source == "deepseek":
             self._base_url = "https://api.deepseek.com"
@@ -75,10 +83,10 @@ class ChatCompletionsProvider:
             raise ValueError("Expected a live provider")
 
     async def reply(
-        self, messages: tuple[Message, ...], tools: list[dict], *, timeout: float, max_retries: int
+        self, messages: tuple[Message, ...], tools: list[ToolDefinition], *, timeout: float, max_retries: int
     ) -> AssistantReply:
         functions: list[ChatCompletionToolParam] = [
-            {"type": "function", "function": definition} for definition in tools
+            {"type": "function", "function": FunctionDefinition(**definition)} for definition in tools
         ]
         key = self._key.get_secret_value()
         async with AsyncOpenAI(

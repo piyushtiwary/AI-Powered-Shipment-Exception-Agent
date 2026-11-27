@@ -1,17 +1,25 @@
 from datetime import datetime
 from typing import Annotated, Self
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import (
-    AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, model_validator,
+    AwareDatetime,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
 )
 from sqlalchemy import case, or_, select, update
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.api.auth import require_reviewer
 from app.api.dependencies import Database
 from app.models import Carrier, Shipment, Warehouse
+from app.services.scan import MAX_PAGE_SIZE, ScanPage, scan_page
 
 router = APIRouter(prefix="/shipments", tags=["Shipments"])
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -99,6 +107,16 @@ def list_shipments(session: Database):
     return session.scalars(select(Shipment).order_by(Shipment.id)).all()
 
 
+@router.post("/scan-delays", dependencies=write_auth)
+def scan_delays(
+    request: Request,
+    cursor: Annotated[str | None, Query(min_length=1, description="Resume after this shipment ID")] = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = 1,
+) -> ScanPage:
+    state = request.app.state
+    return scan_page(state.engine, state.provider, state.clock, cursor, limit)
+
+
 @router.get("/{id}", response_model=ShipmentRecord)
 def get_shipment(id: str, session: Database):
     shipment = session.get(Shipment, id)
@@ -110,7 +128,7 @@ def get_shipment(id: str, session: Database):
 @router.patch("/{id}", dependencies=write_auth)
 def patch_shipment(id: str, payload: ShipmentPatch, session: Database) -> ShipmentRecord:
     changes = payload.model_dump(exclude_unset=True, exclude={"expected_revision"})
-    revision = Shipment.revision
+    revision: InstrumentedAttribute[int] | ColumnElement[int] = Shipment.revision
     if changes:
         changed = or_(*(getattr(Shipment, key).is_distinct_from(value) for key, value in changes.items()))
         revision = case((changed, Shipment.revision + 1), else_=Shipment.revision)

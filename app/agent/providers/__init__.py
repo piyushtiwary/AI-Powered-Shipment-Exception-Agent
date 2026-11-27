@@ -1,7 +1,13 @@
 """Provider-neutral messages exchanged with the recommendation agent."""
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol, TypedDict
+
+
+class ToolDefinition(TypedDict):
+    name: str
+    description: str
+    parameters: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -38,7 +44,7 @@ class LLMClient(Protocol):
     model: str
 
     async def reply(
-        self, messages: tuple[Message, ...], tools: list[dict], *, timeout: float, max_retries: int
+        self, messages: tuple[Message, ...], tools: list[ToolDefinition], *, timeout: float, max_retries: int
     ) -> AssistantReply:
         """Apply timeout (seconds) and max_retries to the SDK request.
 

@@ -1,4 +1,4 @@
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -46,7 +46,7 @@ class WarehouseRecord(CatalogModel):
 
 
 write_dependencies = [Depends(require_reviewer)]
-write_responses = {
+write_responses: dict[int | str, dict[str, Any]] = {
     401: {"description": "Missing or invalid dispatcher credentials"},
     409: {"description": "Catalog ID already exists"},
 }

@@ -10,8 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.agent.loop import provider_for, run_agent
-from app.agent.providers import AssistantReply
-from app.agent.providers import chat_completions
+from app.agent.providers import AssistantReply, chat_completions
 from app.cli import seed_demo
 from app.config import load_settings
 from app.models import Base, Shipment

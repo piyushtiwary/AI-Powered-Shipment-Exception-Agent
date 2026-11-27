@@ -69,6 +69,14 @@ For example, send the following JSON to `PATCH /shipments/DEMO-LATE` using the d
 
 A change increments the revision once. An equivalent timestamp leaves the revision unchanged. A stale revision returns 409. Omitted fields retain their values. Set `warehouse_id` to `null` to clear the assignment.
 
+### Scan for delays
+
+In Swagger UI, authorize with the dispatcher key and run `POST /shipments/scan-delays`. The default page contains one shipment. To scan all three freshly seeded shipments in one request, set `limit=3`. Follow any `next_cursor` by passing its value as `cursor` on the next request. A fresh demo scan creates pending exceptions for `DEMO-LATE` and `DEMO-STALE`. Repeating it returns their existing IDs.
+
+Open `GET /exceptions?status=PENDING_REVIEW` for the queue or `GET /exceptions/{id}` for a recommendation, its supporting facts and review history. The [scan decision record](docs/decisions/idempotent-scans.md) describes the deadline and concurrent request behavior.
+
+After inspecting the evidence, use `POST /exceptions/{id}/approve` or `POST /exceptions/{id}/reject` with the dispatcher key. The response records the authenticated reviewer and UTC decision time. Repeating the same decision returns the original record. An opposite decision or a pending recommendation for an older shipment revision returns 409. Reviewed items remain available through the detail route and the `APPROVED` or `REJECTED` queue filters. Shipment tracking and catalog edits use their own routes.
+
 ### Live provider smoke run
 
 With the virtual environment active, set `LLM_PROVIDER` to `deepseek` or `openai`, set `LLM_MODEL` to a tool-capable Chat Completions model, and supply the matching API key. Run `python -m app.cli smoke-provider` to investigate `DEMO-LATE` in a fresh in-memory SQLite database. The command sends synthetic shipment facts to the selected provider and prints the tool names, validated target and token usage by turn. Ordinary tests use fixture HTTP responses for both providers.
@@ -83,14 +91,22 @@ The DeepSeek adapter sends `thinking.type=disabled`. Both adapters pass tool res
 | 2 | 944 | 69 | 1,013 |
 | 3 | 1,085 | 96 | 1,181 |
 
-## Run the tests
+## Deterministic CI
 
-Run the checks in the same environment with
+With the Python 3.12 virtual environment active, run the same quality gate as GitHub Actions.
 
 ```sh
-python -m pip install -r requirements-dev.txt
-python -m pytest
+python -m pip install -r requirements-dev.txt -c requirements-ci.txt
+ruff check .
+mypy app
+pytest -m "not eval" --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=80
 ```
+
+Coverage includes the entire `app` package. Each push and pull request also runs a native Windows/SQLite smoke test from migration through review and restart, and a PostgreSQL job that checks migration alignment, UTC round trips, simultaneous scans and conflicting decisions. The quality job publishes `coverage.xml` as a run artifact. [CI workflow](.github/workflows/ci.yml)
+
+Run `pre-commit install` once to enable the Ruff and mypy hooks in the active environment. Use `pre-commit run --all-files` to check the current tree. When dependencies change, regenerate the CI constraints with the command at the top of `requirements-ci.txt`.
+
+SQLite tests run locally without Docker or provider credentials. To repeat the PostgreSQL job, set `TEST_POSTGRES_URL` to a disposable `postgresql+psycopg` database where the test role can create schemas, then run `pytest --postgres -m "portability and not eval"`. Each test migrates its own schema and removes it afterward.
 
 ## Settings and credentials
 

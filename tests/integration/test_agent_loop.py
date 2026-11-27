@@ -7,9 +7,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.agent import loop
-from app.agent.tools import LogisticsTools
 from app.agent.loop import provider_for, run_agent
 from app.agent.providers import AssistantReply, ToolCall, ToolResult
+from app.agent.tools import LogisticsTools
 from app.cli import seed_demo
 from app.config import load_settings
 from app.models import Base, Carrier, Shipment, ShipmentException, Warehouse

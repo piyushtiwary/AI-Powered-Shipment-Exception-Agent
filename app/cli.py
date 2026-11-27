@@ -2,20 +2,16 @@ import argparse
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
-from sqlalchemy.dialects.postgresql import insert as postgres_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 from app.config import load_settings
-from app.database import create_database_engine
+from app.database import create_database_engine, dialect_insert
 from app.models import Base, Carrier, Shipment, Warehouse
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
+from app.services.delays import utc_now
 
 
 def seed_demo(engine: Engine, clock: Callable[[], datetime] = utc_now) -> None:
@@ -35,7 +31,7 @@ def seed_demo(engine: Engine, clock: Callable[[], datetime] = utc_now) -> None:
         dict(id="DEMO-DEL-EAST", location="DEL", capacity=20, current_load=8),
     ]
     common = dict(**lane, mode="road", status="IN_TRANSIT", carrier_id="DEMO-ROAD")
-    shipments = [
+    shipments: list[dict[str, Any]] = [
         dict(**common, id="DEMO-LATE", warehouse_id="DEMO-DEL-FULL",
              eta=now + timedelta(days=2), sla_deadline=now - timedelta(hours=1),
              last_tracking_update=now - timedelta(hours=2)),
@@ -46,10 +42,9 @@ def seed_demo(engine: Engine, clock: Callable[[], datetime] = utc_now) -> None:
              eta=now + timedelta(days=1), sla_deadline=now + timedelta(days=2),
              last_tracking_update=now - timedelta(hours=1)),
     ]
-    insert = {"sqlite": sqlite_insert, "postgresql": postgres_insert}[engine.dialect.name]
     with engine.begin() as connection:
         for table, rows in ((Carrier, carriers), (Warehouse, warehouses), (Shipment, shipments)):
-            statement = insert(table).on_conflict_do_nothing(index_elements=["id"])
+            statement = dialect_insert(engine, table).on_conflict_do_nothing(index_elements=["id"])
             connection.execute(statement, rows)
 
 

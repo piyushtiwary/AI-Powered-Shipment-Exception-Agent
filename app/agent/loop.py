@@ -31,6 +31,7 @@ _FAILURE_REASONS = {
     "invalid_target": "The proposed target was absent from the eligible options.",
     "unknown_tool": "The provider requested an unavailable tool.",
     "invalid_arguments": "The provider supplied invalid tool arguments.",
+    "tool_error": "The requested logistics facts could not be retrieved.",
     "outside_shipment_context": "The provider requested another shipment.",
     "turn_limit": "The recommendation reached its model turn limit.",
     "tool_limit": "The recommendation reached its tool call limit.",
@@ -67,16 +68,18 @@ def provider_for(settings: Settings) -> LLMClient:
 
 
 def run_agent(
-    engine: Engine, shipment: Shipment, observed_at: datetime, provider: LLMClient
+    engine: Engine, shipment: Shipment, observed_at: datetime, provider: LLMClient,
+    *, timeout: float | None = None,
 ) -> AgentResult:
-    return asyncio.run(run_agent_async(engine, shipment, observed_at, provider))
+    return asyncio.run(run_agent_async(engine, shipment, observed_at, provider, timeout=timeout))
 
 
 async def run_agent_async(
-    engine: Engine, shipment: Shipment, observed_at: datetime, provider: LLMClient
+    engine: Engine, shipment: Shipment, observed_at: datetime, provider: LLMClient,
+    *, timeout: float | None = None,
 ) -> AgentResult:
     clock = asyncio.get_running_loop().time
-    deadline = clock() + SHIPMENT_TIMEOUT
+    deadline = clock() + (SHIPMENT_TIMEOUT if timeout is None else min(timeout, SHIPMENT_TIMEOUT))
     registry = LogisticsTools(engine, shipment, observed_at)
     messages: list[Message] = [
         Prompt(
@@ -160,5 +163,7 @@ async def run_agent_async(
                 return fallback("outside_shipment_context")
             except ValidationError:
                 return fallback("invalid_arguments")
+            except Exception:
+                return fallback("tool_error")
             messages.append(ToolResult(call.id, call.name, json.dumps(result)))
     return fallback("timeout" if clock() >= deadline else "turn_limit")

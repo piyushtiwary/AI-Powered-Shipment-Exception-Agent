@@ -2,7 +2,7 @@
 
 import json
 
-from app.agent.providers import AssistantReply, Message, ToolCall, ToolResult
+from app.agent.providers import AssistantReply, Message, ToolCall, ToolDefinition, ToolResult
 
 
 class DemoProvider:
@@ -10,7 +10,7 @@ class DemoProvider:
     model = "deterministic-demo"
 
     async def reply(
-        self, messages: tuple[Message, ...], tools: list[dict], *, timeout: float, max_retries: int
+        self, messages: tuple[Message, ...], tools: list[ToolDefinition], *, timeout: float, max_retries: int
     ) -> AssistantReply:
         facts = {
             msg.name: json.loads(msg.content)

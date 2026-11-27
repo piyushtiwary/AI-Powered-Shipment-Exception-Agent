@@ -44,5 +44,7 @@ class DelayReasons(TypeDecorator[tuple[str, ...]]):
             raise ValueError("Unknown delay reason")
         return ",".join(sorted(reasons))
 
-    def process_result_value(self, value: str, dialect: Dialect) -> tuple[str, ...]:
+    def process_result_value(self, value: str | None, dialect: Dialect) -> tuple[str, ...] | None:
+        if value is None:
+            return None
         return tuple(value.split(","))

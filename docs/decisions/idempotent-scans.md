@@ -1,0 +1,7 @@
+# Idempotent delay scans
+
+A dispatcher starts a scan with an authenticated `POST /shipments/scan-delays`. Each page uses one UTC observation time and reads shipments in ascending ID order. The default limit is one and the maximum is three. Pass the returned `next_cursor` as the next request's `cursor`. It identifies the last processed shipment, including a healthy or stale-revision skip. A null cursor ends the pass. Start again without a cursor to revisit earlier IDs and detect tracking that has aged past the threshold.
+
+The service looks up the shipment ID, revision and canonical reason set before calling the provider. Existing exceptions retain their original IDs, evidence and review decisions. For a new key, the agent works outside the write transaction. Each agent run gets the time remaining in the page's 25-second work budget. A timeout produces a pending fallback with the evidence gathered so far. The service finishes the current database write before returning the cursor.
+
+The insert selects the shipment only if its revision still matches the agent's snapshot. SQLite serializes the write and PostgreSQL locks the matching shipment row through commit. A tracking edit during the call therefore yields a skipped revision that a fresh scan can re-evaluate. Overlapping scans can both spend a model call for the same key. The unique constraint selects one stored recommendation, and the losing request returns the winner's ID. This keeps tracking updates available during model calls.

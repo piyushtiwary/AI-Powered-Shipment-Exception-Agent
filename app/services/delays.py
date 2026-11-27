@@ -4,6 +4,10 @@ from datetime import UTC, datetime, timedelta
 from app.models import Shipment
 
 
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
 def _utc(value: datetime) -> datetime:
     if value.utcoffset() is None:
         raise ValueError("Timestamp requires a UTC offset")

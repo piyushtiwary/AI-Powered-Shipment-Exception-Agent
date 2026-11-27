@@ -1,35 +1,18 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from secrets import token_urlsafe
 
-import pytest
-from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from alembic import command
 from app.agent.recommendations import ObservedCandidates, validate_recommendation
 from app.cli import seed_demo
-from app.database import ALEMBIC_INI
 from app.main import create_app
 from app.models import Shipment, ShipmentException
 from app.services.delays import classify_page
 
 NOW = datetime(2026, 1, 10, 12, tzinfo=UTC)
 PATH = "/shipments/DEMO-LATE"
-
-
-@pytest.fixture
-def demo(tmp_path, monkeypatch):
-    key = token_urlsafe()
-    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path.as_posix()}/demo.db")
-    monkeypatch.setenv("REVIEWER_API_KEY", key)
-    monkeypatch.setenv("REVIEWER_ID", "dispatcher")
-    command.upgrade(Config(ALEMBIC_INI), "head")
-    with TestClient(create_app()) as client:
-        seed_demo(client.app.state.engine, lambda: NOW)
-        yield client, {"X-API-Key": key}
 
 
 def test_classify_seeded_page(demo):

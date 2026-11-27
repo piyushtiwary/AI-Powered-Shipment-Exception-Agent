@@ -1,10 +1,12 @@
 """Provider-independent tool registry bound to one scanned shipment revision."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 from sqlalchemy import Engine
 
+from app.agent.providers import ToolDefinition
 from app.agent.recommendations import ObservedCandidates
 from app.models import Shipment
 from app.repositories.logistics import (
@@ -57,18 +59,18 @@ class LogisticsTools:
         self._shipment = ShipmentSnapshot.model_validate(shipment)
         self._observed_at = observed_at.astimezone(UTC)
         self.candidates = ObservedCandidates()
-        self._tools = {
+        self._tools: dict[str, tuple[type[ScopedArguments], Callable[..., dict | list]]] = {
             "get_shipment_status": (ScopedArguments, self._status),
             "estimate_delay": (ScopedArguments, self._delay),
             "find_alternate_carrier": (CarrierArguments, self._carriers),
             "find_available_warehouse": (ScopedArguments, self._warehouses),
         }
 
-    def definitions(self) -> list[dict]:
+    def definitions(self) -> list[ToolDefinition]:
         return [
             {
                 "name": name,
-                "description": handler.__doc__,
+                "description": handler.__doc__ or "",
                 "parameters": args.model_json_schema(),
             }
             for name, (args, handler) in self._tools.items()
