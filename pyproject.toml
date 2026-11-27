@@ -10,7 +10,7 @@ dependencies = {file = ["requirements.txt"]}
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "--strict-markers"
+addopts = "--strict-markers -m 'not eval'"
 markers = [
     "eval: evaluation against a live model",
     "portability: database integration contract shared by SQLite and PostgreSQL",

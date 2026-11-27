@@ -58,14 +58,19 @@ def _reply(completion: ChatCompletion) -> AssistantReply:
     if choice.finish_reason != ("tool_calls" if calls else "stop") or message.refusal:
         raise ValueError("Incomplete recommendation")
     usage = completion.usage
-    return AssistantReply(
-        content=message.content,
-        tool_calls=tuple(calls),
-        usage={
+    tokens = None
+    if usage:
+        tokens = {
             "prompt_tokens": usage.prompt_tokens,
             "completion_tokens": usage.completion_tokens,
             "total_tokens": usage.total_tokens,
-        } if usage else None,
+        }
+        for field in ("prompt_cache_hit_tokens", "prompt_cache_miss_tokens"):
+            count = getattr(usage, field, None)
+            if isinstance(count, int):
+                tokens[field] = count
+    return AssistantReply(
+        content=message.content, tool_calls=tuple(calls), usage=tokens, reported_model=completion.model,
     )
 
 

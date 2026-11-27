@@ -11,6 +11,8 @@ from app.main import create_app
 
 def pytest_addoption(parser):
     parser.addoption("--postgres", action="store_true", help="Use TEST_POSTGRES_URL for portability tests")
+    parser.addoption("--eval-limit", type=int, help="Run only the first N labeled cases")
+    parser.addoption("--eval-output", type=Path, help="New directory for redacted evaluation results")
 
 
 @pytest.fixture(autouse=True)

@@ -27,6 +27,7 @@ class AssistantReply:
     content: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
     usage: dict[str, int] | None = None
+    reported_model: str | None = None
 
 
 @dataclass(frozen=True)

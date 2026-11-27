@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import ValidationError
 from sqlalchemy import Engine
 
+from app.agent.prompt import PROMPT_TEXT
 from app.agent.providers import AssistantReply, LLMClient, Message, Prompt, ToolCall, ToolResult
 from app.agent.providers.fake import DemoProvider
 from app.agent.recommendations import (
@@ -81,17 +82,7 @@ async def run_agent_async(
     clock = asyncio.get_running_loop().time
     deadline = clock() + (SHIPMENT_TIMEOUT if timeout is None else min(timeout, SHIPMENT_TIMEOUT))
     registry = LogisticsTools(engine, shipment, observed_at)
-    messages: list[Message] = [
-        Prompt(
-            "Review the scoped shipment using the available tools. Omit shipment_id. "
-            "Check eligible alternatives for a delayed shipment. Return only a JSON object "
-            "with exactly these fields: action, reason (1-500 characters), confidence (a number "
-            "from 0 to 1), and the applicable target field. No markdown or other keys. "
-            "For REROUTE include alternate_carrier_id, "
-            "for REASSIGN_WAREHOUSE include alternate_warehouse_id. Only use observed targets. "
-            "NOTIFY_CUSTOMER and NO_ACTION require no target."
-        )
-    ]
+    messages: list[Message] = [Prompt(PROMPT_TEXT)]
     definitions = registry.definitions()
     seen_ids: set[str] = set()
 

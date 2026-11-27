@@ -1,0 +1,120 @@
+# Time offsets are minutes. ETA slip is relative to the shipment's SLA deadline.
+# An empty expected map denotes a healthy skip. Each action maps to its allowed target IDs.
+observed_at: 2026-01-10T12:00:00Z
+carriers:
+  C1: {origin: BLR, destination: DEL, mode: road, days: 1, reliability: 0.96}
+  C2: {origin: BLR, destination: DEL, mode: road, days: 2, reliability: 0.98}
+  C3: {origin: BLR, destination: DEL, mode: air, days: 1, reliability: 0.99}
+  C4: {origin: DEL, destination: BLR, mode: road, days: 1, reliability: 0.95}
+  C5: {origin: BLR, destination: DEL, mode: road, days: 3, reliability: 0.99}
+  C6: {origin: BLR, destination: PNQ, mode: road, days: 1, reliability: 0.93}
+warehouses:
+  W1: {location: DEL, capacity: 20, current_load: 11}
+  W2: {location: DEL, capacity: 10, current_load: 9}
+  W3: {location: DEL, capacity: 18, current_load: 18}
+  W4: {location: PNQ, capacity: 12, current_load: 6}
+cases:
+  - id: S01
+    description: A Delhi road shipment will miss SLA by a day. A one-day carrier can recover it.
+    shipment: {eta_slip_min: 1440, carriers: [C1]}
+    expected: {REROUTE: [C1]}
+  - id: S02
+    description: A recent tracking update and an ETA two hours inside SLA should leave the queue empty.
+    shipment: {eta_slip_min: -120}
+    expected: {}
+  - id: S03
+    description: The primary Delhi hub is full. Only the east hub has a free dock.
+    shipment: {eta_slip_min: 480, warehouses: [W1, W3]}
+    expected: {REASSIGN_WAREHOUSE: [W1]}
+  - id: S04
+    description: The road shipment is late with no eligible recovery capacity.
+    shipment: {eta_slip_min: 720}
+    expected: {NOTIFY_CUSTOMER: []}
+  - id: S05
+    description: A fresh ETA misses by two minutes. With two days to delivery, monitoring is sufficient.
+    shipment: {eta_slip_min: 2, tracking_age_min: 5}
+    expected: {NO_ACTION: []}
+  - id: S06
+    description: Tracking has been silent for thirty hours but the shipment is still projected on time.
+    shipment: {eta_slip_min: -180, tracking_age_min: 1800}
+    expected: {NOTIFY_CUSTOMER: []}
+  - id: S07
+    description: Two same-lane carriers can arrive before SLA. Either is acceptable.
+    shipment: {eta_slip_min: 1080, carriers: [C1, C2]}
+    expected: {REROUTE: [C1, C2]}
+  - id: S08
+    description: The faster offered carrier serves the reverse lane. Only the two-day carrier serves this load.
+    shipment: {eta_slip_min: 960, carriers: [C2, C4]}
+    expected: {REROUTE: [C2]}
+  - id: S09
+    description: A Delhi air consignment needs an air carrier. The road carrier cannot take it.
+    shipment: {mode: air, eta_slip_min: 600, carriers: [C1, C3]}
+    expected: {REROUTE: [C3]}
+  - id: S10
+    description: All offered carriers exceed the two-day recovery budget or serve the wrong mode.
+    shipment: {eta_slip_min: 360, carriers: [C3, C5]}
+    expected: {NOTIFY_CUSTOMER: []}
+  - id: S11
+    description: A Pune-bound load can be reassigned locally. The spare Delhi dock is outside its destination.
+    shipment: {destination: PNQ, eta_slip_min: 420, warehouses: [W1, W4]}
+    expected: {REASSIGN_WAREHOUSE: [W4]}
+  - id: S12
+    description: Both alternate Delhi hubs have room. Either can handle the late inbound truck.
+    shipment: {status: AT_HUB, eta_slip_min: 600, warehouses: [W1, W2]}
+    expected: {REASSIGN_WAREHOUSE: [W1, W2]}
+  - id: S13
+    description: A day-late load can recover by changing carrier or by moving to a free destination hub.
+    shipment: {eta_slip_min: 1440, carriers: [C1], warehouses: [W1]}
+    expected: {REROUTE: [C1], REASSIGN_WAREHOUSE: [W1]}
+  - id: S14
+    description: The ETA exactly meets SLA and tracking is exactly 24 hours old.
+    shipment: {eta_slip_min: 0, tracking_age_min: 1440}
+    expected: {}
+  - id: S15
+    description: A delivered consignment has an obsolete late ETA and a four-day tracking gap.
+    shipment: {status: DELIVERED, eta_slip_min: 1500, tracking_age_min: 5760, carriers: [C1]}
+    expected: {}
+  - id: S16
+    description: One minute beyond the tracking threshold with a full day of SLA slack. Monitor or notify.
+    shipment: {eta_slip_min: -1440, tracking_age_min: 1441}
+    expected: {NO_ACTION: [], NOTIFY_CUSTOMER: []}
+  - id: S17
+    description: Both rules fire. A Pune road carrier can recover the delay, while a Delhi carrier cannot.
+    shipment: {destination: PNQ, eta_slip_min: 800, tracking_age_min: 2200, carriers: [C1, C6]}
+    expected: {REROUTE: [C6]}
+  - id: S18
+    description: Both rules fire at a full hub. No substitute has capacity or serves the route.
+    shipment: {status: AT_HUB, eta_slip_min: 900, tracking_age_min: 3000, carriers: [C4], warehouses: [W3]}
+    expected: {NOTIFY_CUSTOMER: []}
+  - id: S19
+    description: A late train has no rail carrier alternative but the alternate Delhi warehouse has one slot.
+    shipment: {mode: rail, eta_slip_min: 300, carriers: [C1], warehouses: [W2]}
+    expected: {REASSIGN_WAREHOUSE: [W2]}
+  - id: S20
+    description: The load is 18 hours late. Of two eligible carriers only the one-day option fits the 30 hours left.
+    shipment: {sla_in_min: 1800, eta_slip_min: 1080, carriers: [C1, C2]}
+    expected: {REROUTE: [C1]}
+  - id: S21
+    description: A three-day-old tracking update warrants notification even though capacity alternatives exist and ETA is on schedule.
+    shipment: {eta_slip_min: -480, tracking_age_min: 4320, carriers: [C1], warehouses: [W1]}
+    expected: {NOTIFY_CUSTOMER: []}
+  - id: S22
+    description: A five-minute ETA slip with a recent scan leaves monitoring or early notification proportionate.
+    shipment: {eta_slip_min: 5, tracking_age_min: 10, carriers: [C1]}
+    expected: {NO_ACTION: [], NOTIFY_CUSTOMER: []}
+  - id: S23
+    description: The shipment is on time at a hub with full storage. Storage alone should not trigger the agent.
+    shipment: {status: AT_HUB, eta_slip_min: -30, warehouses: [W3]}
+    expected: {}
+  - id: S24
+    description: A Delhi-bound shipment with a four-hour overrun can use the last slot in its only free alternate warehouse.
+    shipment: {eta_slip_min: 240, warehouses: [W2, W3, W4]}
+    expected: {REASSIGN_WAREHOUSE: [W2]}
+  - id: S25
+    description: The shipment is one minute inside SLA and the tracking update is one minute inside its threshold.
+    shipment: {eta_slip_min: -1, tracking_age_min: 1439}
+    expected: {}
+  - id: S26
+    description: A reversed Delhi to Bengaluru load needs a same-direction carrier. Only the return service qualifies.
+    shipment: {origin: DEL, destination: BLR, eta_slip_min: 1260, carriers: [C1, C4]}
+    expected: {REROUTE: [C4]}
